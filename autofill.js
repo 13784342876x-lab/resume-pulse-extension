@@ -268,6 +268,8 @@
   mappings.education.unshift([/(学校|院校).*(英文|英语)|english.*school/,'schoolEnglish'],[/主修课程|主要课程|所学课程/,'majorCourses'],[/排名.*总人数|专业总人数/,'majorRankTotal'],[/排名.*名次/,'majorRankPosition'],[/专业排名|成绩排名/,'majorRank']);
   const educationField=(el,label)=>{
     label=label.replace(/^最高学历/, '');
+    if(/专业代码|专业编码/.test(label))return 'majorCode';
+    if(/受教育类型/.test(label))return 'educationType';
     if(/(?:学校|院校)(?:所在城市|城市|所在地|所在地区|地址)/.test(label))return 'schoolCity';
     if(/是否.*学生.*职务/.test(label))return 'hasStudentRole';
     if(/学生.*级别/.test(label))return 'studentRoleLevel';
@@ -294,6 +296,7 @@
   };
   const educationValue=(record,field)=>{
     if(!record)return '';
+    if(field==='educationType')return record.educationType||(record.studyForm==='全日制'&&record.admissionType==='统招'?'全日制统分统招':'');
     if(['studentRole','studentRoleLevel'].includes(field)&&record.hasStudentRole!=='是')return '';
     if(field==='gpaScale')return record.gpaScale||(record.gpa&&Number(record.gpa)<=4?'4':'');
     if(field==='isFullTime')return record.studyForm?record.studyForm==='全日制'?'是':'否':'';
@@ -395,7 +398,7 @@
       const remainder=province?location.slice(province.length):location;
       value=field==='province'?province:municipality||remainder.match(/^(.+?(?:市|自治州|地区|盟))/)?.[1]||'';
     }
-    if(field==='majorCategory')value=record.majorCategoryPath||value;
+    if(field==='majorCategory')value=isCombo(el)&&el.closest('.el-cascader')?record.majorCategoryPath||value:value||record.majorCategoryPath;
     if(field==='workType')value=value||(record.type==='实习'?'实习':'');
     // Persist the selection across clicks, including a reused cleared editor.
     records[kind].groups.set(group,{index});
@@ -502,6 +505,7 @@
     }
     const languageHit=languageRowHit(text,el);if(languageHit)return languageHit;
     const record=recordHit(el);if(record)return record;
+    if(/专业代码|专业编码/.test(fieldLabel))return {id:'unboundMajorCode',value:''};
     // Never use per-field array counters for an unbound work description.
     // Only an explicit record selection or a sole record is unambiguous.
     if(workNarrative.test(own)&&!/校园|校内|学生|项目|证明人|推荐人|联系人/.test(own+' '+heading)){

@@ -9,6 +9,7 @@ const arrays = ["education","workExperience","campusExperience","projects","lang
 const schemas = {
   professionalSkills: { title:"专业技能", fields:[["name","技能名称","text"],["level","技能掌握程度（按网站选项填写）","text"],["duration","使用时间总计（按网站要求填写单位）","text"]]},
   education: { title:"教育经历", fields:[
+    ["majorCode","专业代码（按本段教育经历填写）","text"],["educationType","受教育类型（按网站选项填写）","text"],
     ["schoolEnglish","学校英文名称（官方名称）","text"],
     ["majorRankPosition","专业排名名次（第几名）","number"],["majorRankTotal","专业排名总人数","number"],
     ["majorCourses","主修课程","textarea"],
