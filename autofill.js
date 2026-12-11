@@ -26,6 +26,10 @@
     return "";
   };
   const localLabel=el=>{
+    const declared=el.getAttribute('cname');
+    if(declared)return compact(declared);
+    const definition=el.closest('dd')?.previousElementSibling;
+    if(definition?.tagName==='DT')return compact(labelText(definition));
     if(el.type==='radio'){
       const cell=el.closest('td,th'),group=el.closest('.form-item,.field,.ant-form-item,.el-form-item');
       if(cell?.previousElementSibling)return compact(labelText(cell.previousElementSibling));
@@ -323,7 +327,7 @@
       const projects=labels.filter(t=>/项目名称|项目名|项目标题/.test(t)).length;
       if(labels.filter(t=>/论文.*名称|论文题目|成果名称/.test(t)).length===1&&labels.some(t=>/作者排序|发表状态|研究方向/.test(t))){group=node;kind='publications';break;}
       if(labels.filter(t=>/证书名称/.test(t)).length===1&&labels.some(t=>/证书编号|颁证机构|颁发机构|获取时间/.test(t))){group=node;kind='certificates';break;}
-      if(projects===1&&labels.some(t=>/项目角色|项目职责|主要职责|职责描述|项目介绍|项目描述|团队规模|所在单位及职务承担角色/.test(t))){group=node;kind='projects';break;}
+      if(projects===1&&labels.some(t=>/项目角色|从事角色|项目职责|主要工作|主要职责|职责描述|项目介绍|项目描述|团队规模|所在单位及职务承担角色/.test(t))){group=node;kind='projects';break;}
       if(schools===1&&labels.some(t=>/学历|专业/.test(t))){group=node;kind='education';break;}
       if(items.length>=2&&companies===1&&labels.some(t=>/职位|岗位|职务/.test(t)||workNarrative.test(t))){group=node;kind='workExperience';break;}
     }
@@ -332,6 +336,8 @@
     if(kind==='workExperience'&&/证明人|推荐人|联系人/.test(label))return {id:'workReferenceUnbound',value:''};
     if(!['education','campusExperience'].includes(kind)&&/学生.*(职务|岗位|级别)/.test(label))return {id:'studentRoleUnbound',value:''};
     let field=kind==='education'?educationField(el,label):mappings[kind].find(([pattern])=>pattern.test(label))?.[1];
+    if(kind==='projects'&&/从事角色/.test(label))field='role';
+    if(kind==='projects'&&/主要工作/.test(label))field='responsibilities';
     if(kind==='projects'&&/所在单位及职务承担角色/.test(label))field='organizationAndRole';
     if(kind==='workExperience'&&/实习单位部门及职位/.test(label))field='companyDepartmentRole';
     if(/^(说明|说明请输入)$/.test(label))field='detail';
@@ -396,7 +402,44 @@
     return {id:`record:${kind}:${field}`,value};
   };
   const resolve=(text,counters,el)=>{
+    const skillLabel=localLabel(el);
+    if(/技能名称|技能掌握程度|使用时间总计/.test(skillLabel)){
+      let card=null;
+      for(let node=el.parentElement;node&&node!==document.body;node=node.parentElement){
+        const controls=[...node.querySelectorAll('input,select,textarea')].filter(item=>item.type!=='hidden'&&visible(item));
+        if(controls.some(item=>/技能掌握程度/.test(localLabel(item)))&&controls.filter(item=>/技能名称/.test(localLabel(item))).length===1){card=node;break;}
+      }
+      if(card){
+        const names=[...document.querySelectorAll('input,textarea')].filter(item=>visible(item)&&/技能名称/.test(localLabel(item)));
+        const name=card.querySelector('input,textarea');
+        const record=(p.professionalSkills||[])[names.indexOf(name)];
+        const field=/技能名称/.test(skillLabel)?'name':/掌握程度/.test(skillLabel)?'level':'duration';
+        return {id:'professionalSkill',value:record?.[field]||''};
+      }
+    }
+    // Railway ability cards reuse identical field names across three categories.
+    // Resolve the whole card before generic language-level/certificate rules.
+    const ability=el.closest('.Foreign_table');
+    if(ability&&ability.querySelector('[name="skilltype"]')){
+      const type=ability.querySelector('[name="skilltype"]').value;
+      const languageCertificate=item=>/英语|外语|雅思|托福|cet|ielts|toefl/i.test(item.name||'');
+      const computerCertificate=item=>/计算机|软件|程序|网络工程|信息系统|软考/i.test(item.name||'');
+      const candidates=lists.certificates.filter(item=>type==='1'?languageCertificate(item):type==='2'?computerCertificate(item):!languageCertificate(item)&&!computerCertificate(item));
+      const cards=[...document.querySelectorAll('.Foreign_table')].filter(card=>card.querySelector('[name="skilltype"]')?.value===type);
+      const index=cards.indexOf(ability);
+      const record=candidates[index];
+      const language=type==='1'?lists.languages[index]:null;
+      const field={skillname:'name',examname:'name',idenorg:'issuer',score:'level',credno:'number',gaintime:'date'}[el.name];
+      let value=record?.[field]||'';
+      if(type==='1'&&el.name==='skillname')value=language?.name||'';
+      if(type==='1'&&el.name==='examname')value=language?.certificate||record?.name||'';
+      if(type==='1'&&el.name==='score')value=language?.score||record?.level||'';
+      return {id:'railwayAbility',value};
+    }
     const fieldLabel=localLabel(el),heading=compact(precedingHeading(el));
+    const personalLabel=fieldLabel||compact(el.placeholder).replace(/^请(?:填写|输入|选择)/,'');
+    const personalField={籍贯:'nativePlace',户籍所在地:'hukouLocation',人事档案存放单位全称:'archiveOrganization',是否接受岗位调剂:'acceptTransfer'}[personalLabel];
+    if(personalField&&!/家属|家庭|亲属/.test(heading))return {id:personalField,value:p[personalField]||''};
     const absentKind=/配偶/.test(fieldLabel)?'spouse':/子女|子\/女/.test(fieldLabel)?'children':null;
     if(absentKind){
       const members=lists.family.filter(item=>(absentKind==='spouse'?/配偶|丈夫|妻子/:/子女|儿子|女儿/).test(item.relation||''));

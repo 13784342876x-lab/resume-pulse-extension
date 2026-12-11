@@ -5,8 +5,9 @@ pdfjsLib.GlobalWorkerOptions.workerSrc=chrome.runtime.getURL("vendor/pdf.worker.
 
 const storage = globalThis.chrome?.storage?.local || { get: async()=>({}), set: async()=>{} };
 const form = document.getElementById("profileForm");
-const arrays = ["education","workExperience","campusExperience","projects","languages","awards","competitions","certificates","publications","family","customFields"];
+const arrays = ["education","workExperience","campusExperience","projects","languages","awards","competitions","certificates","publications","family","customFields","professionalSkills"];
 const schemas = {
+  professionalSkills: { title:"专业技能", fields:[["name","技能名称","text"],["level","技能掌握程度（按网站选项填写）","text"],["duration","使用时间总计（按网站要求填写单位）","text"]]},
   education: { title:"教育经历", fields:[
     ["schoolEnglish","学校英文名称（官方名称）","text"],
     ["majorRankPosition","专业排名名次（第几名）","number"],["majorRankTotal","专业排名总人数","number"],
