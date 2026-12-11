@@ -2,7 +2,7 @@
   "name": "resume-pulse-extension",
   "private": true,
   "type": "module",
-  "version": "0.6.39",
+  "version": "0.6.40",
   "scripts": {
     "test:zhiye": "node tests/test-zhiye-sections.mjs",
     "test:ciic": "node tests/test-ciic-tables.mjs",

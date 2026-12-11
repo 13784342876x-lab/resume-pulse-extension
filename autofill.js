@@ -314,7 +314,7 @@
   mappings.workExperience.unshift([workNarrative,'detail']);
   mappings.workExperience.unshift([/所属行业|所处行业|行业类别|行业名称|^行业$/,'industry'],[/国家地区|工作国家|^国家$/,'country'],[/省地区|省份|工作省|^省$/,'province'],[/工作城市|所在城市|^城市|请输入城市/,'city']);
   const recordHit=el=>{
-    const local=item=>compact(labelOnly(item)+' '+(item.placeholder||'')+' '+(item.getAttribute('aria-label')||''));
+    const local=item=>compact(labelOnly(item)+' '+(item.placeholder||'')+' '+(item.getAttribute('aria-label')||'')).replace(/项目[／]?科研(?=名称|介绍|起止时间)/g,'项目');
     const controls=node=>cachedControls(node,'record',()=>[...node.querySelectorAll('input,select,textarea')].filter(item=>item.type!=='hidden'&&visible(item)));
     let group=null,kind=null;
     for(let node=el.parentElement;node&&node!==document.body;node=node.parentElement){
@@ -340,6 +340,7 @@
     if(!['education','campusExperience'].includes(kind)&&/学生.*(职务|岗位|级别)/.test(label))return {id:'studentRoleUnbound',value:''};
     let field=kind==='education'?educationField(el,label):mappings[kind].find(([pattern])=>pattern.test(label))?.[1];
     if(kind==='projects'&&/从事角色/.test(label))field='role';
+    if(kind==='projects'&&/起止时间/.test(label)&&items.filter(item=>/起止时间/.test(local(item))).length===1&&el.matches('input[type="text"],input:not([type]),textarea')&&!isCombo(el))field='projectPeriod';
     if(kind==='projects'&&/主要工作/.test(label))field='responsibilities';
     if(kind==='projects'&&/所在单位及职务承担角色/.test(label))field='organizationAndRole';
     if(kind==='workExperience'&&/实习单位部门及职位/.test(label))field='companyDepartmentRole';
@@ -389,6 +390,7 @@
     const index=assigned.get(group),record=lists[kind][index];
     if(!record)return {id:'recordMissing',value:''};
     let value=kind==='education'?educationValue(record,field):record[field];
+    if(field==='projectPeriod')value=record.start&&record.end?[record.start,record.end].join(' 至 '):'';
     if(field==='organizationAndRole')value=[record.organization,record.role].filter(Boolean).join(' / ');
     if(field==='companyDepartmentRole')value=[record.company,record.department,record.role].filter(Boolean).join(' / ');
     if(kind==='workExperience'&&!value&&['province','city'].includes(field)){
