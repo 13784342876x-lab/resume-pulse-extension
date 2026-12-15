@@ -50,7 +50,12 @@
     const component=el.closest('hc-form-component');
     if(component){const fieldLabel=component.querySelector('label');if(fieldLabel&&labelText(fieldLabel))return compact(labelText(fieldLabel));}
     const group=el.closest('.form-item,.field,.ant-form-item,.el-form-item,.layui-form-item');
-    if(group)return compact(labelText(group));
+    if(group){
+      const gText=compact(labelText(group));
+      // 整组文本里含多个不同字段的强特征词 → 是多列/嵌套结构，不能当成本字段标签
+      const strongCount=[/紧急联系人/,/出生日期|出生年月/,/身份证/,/毕业院校|学校名称/,/手机号码|手机号/,/电子邮箱|邮箱/,/政治面貌/,/婚姻状况/,/性别/].filter(re=>re.test(gText)).length;
+      if(gText.length<=30&&strongCount<=1)return gText;
+    }
     // Unbound labels often sit above several layout wrappers. Only accept a
     // direct label in the nearest single-field container, never a whole row.
     for(let node=el.parentElement,depth=0;node&&depth<5;node=node.parentElement,depth++){
@@ -63,6 +68,12 @@
     }
     const hint=compact(el.placeholder||'').replace(/^请输入|^请选择|^选择/,'');
     if(hint.length>=2&&hint.length<=24&&!/^(输入|选择|yyyy|说明)/i.test(hint))return hint;
+    // sibling 兜底只在“单一标签 + 单一控件”的干净结构里可靠。
+    // 若父容器内有多个并列文本兄弟（如同一行多列 “手机号码 电子邮箱 input”），
+    // 取紧邻文本会把相邻列当成标签而串位，此时宁可不取。
+    const parent=el.parentElement;
+    const textSiblings=parent?[...parent.children].filter(child=>child!==el&&!child.matches('input,select,textarea,button,label')&&!child.querySelector?.('input,select,textarea')&&textOf(child)):[];
+    if(textSiblings.length>1)return '';
     for(const sibling of [el.previousElementSibling,el.parentElement?.previousElementSibling]){
       if(sibling&&!sibling.matches('input,select,textarea')&&!sibling.querySelector('input,select,textarea')&&textOf(sibling).length<100){const value=compact(labelText(sibling));if(value)return value;}
     }
@@ -80,7 +91,9 @@
     const previous=labels?" ":[el.previousElementSibling,el.parentElement?.previousElementSibling,cell?.previousElementSibling].map(textOf).join(" ");
     const group=el.closest(".form-item,.field,.ant-form-item,.el-form-item,.layui-form-item,[class*='formItem'],[class*='field'],li,fieldset,dl");
     const groupText=labels||row?"":labelText(group).slice(0,220);
-    return compact([labels,byFor,el.getAttribute("aria-label"),el.getAttribute("data-label"),el.placeholder,el.name,el.id,el.autocomplete,previousCells,previous,cells,groupText,textOf(el.closest("fieldset")?.querySelector("legend")),precedingHeading(el)].join(" "));
+    // Bare ARIA comboboxes carry their label only in their own text ("请选择民族").
+    const ownText=isCombo(el)?textOf(el):'';
+    return compact([labels,byFor,el.getAttribute("aria-label"),el.getAttribute("data-label"),el.placeholder,el.name,el.id,el.autocomplete,ownText,previousCells,previous,cells,groupText,textOf(el.closest("fieldset")?.querySelector("legend")),precedingHeading(el)].join(" "));
   };
   const at=(key,index,field)=>lists[key]?.[index]?.[field]||"";
   const rules=[
@@ -321,7 +334,7 @@
   familyFields.unshift([/工作部门|所在部门|所属部门|部门/,'department'],[/职位|岗位/,'position'],[/地址|住址/,'address']);
   // Interpret responsibility/outcome phrases only inside a bound work record.
   // A generic “成果” must not borrow employment text in an academic/project form.
-  const workNarrative=/(?:工作|实习|任职|岗位).*(?:职责|描述|内容|成果|业绩|贡献|成就)|主要职责|职责描述|负责事项/;
+  const workNarrative=/(?:工作|实习|任职|岗位|实践).*(?:职责|描述|内容|成果|业绩|贡献|成就)|主要职责|职责描述|负责事项|工作内容描述|实习描述|工作内容及业绩/;
   mappings.workExperience.unshift([workNarrative,'detail']);
   mappings.workExperience.unshift([/所属行业|所处行业|行业类别|行业名称|^行业$/,'industry'],[/国家地区|工作国家|^国家$/,'country'],[/省地区|省份|工作省|^省$/,'province'],[/工作城市|所在城市|^城市|请输入城市/,'city']);
   const recordHit=el=>{
@@ -552,7 +565,17 @@
     // Never use per-field array counters for an unbound work description.
     // Only an explicit record selection or a sole record is unambiguous.
     if(workNarrative.test(own)&&!/校园|校内|学生|项目|证明人|推荐人|联系人/.test(own+' '+heading)){
-      const index=Number.isInteger(options.workIndex)&&options.workIndex>=0?options.workIndex:lists.workExperience.length===1?0:-1;
+      // 未绑定的独立描述框：按出现顺序依次消费工作记录，不再因为“多段+未选”而全部留空。
+      // 单条记录时直接取第一条；显式选择 workIndex 时优先遵从用户选择。
+      let index=Number.isInteger(options.workIndex)&&options.workIndex>=0?options.workIndex:-1;
+      if(index<0){
+        if(lists.workExperience.length===1)index=0;
+        else{
+          const fields=eligible.filter(item=>workNarrative.test(labelOnly(item)||item.placeholder||''));
+          if(fields.length===lists.workExperience.length)index=fields.indexOf(el);
+
+        }
+      }
       return {id:'workNarrativeScoped',value:lists.workExperience[index]?.detail||''};
     }
     if(/专利|授权国家|保护期限/.test(fieldLabel))return {id:'patentUnbound',value:''};
@@ -562,7 +585,16 @@
     if(/是否为?最高学历|是否为?第一学历|是否全日制|是否统招/.test(fieldLabel))return {id:'educationBooleanUnbound',value:''};
     const customHit=custom.find(x=>text.includes(compact(x.label)));if(customHit)return{id:`custom:${customHit.label}`,value:customHit.value};
     const direct=localLabel(el);
-    const rule=rules.find(x=>x.re.test(direct))||rules.find(x=>x.re.test(text)&&!(x.id==='summary'&&!/个人优势|自我评价|个人简介|自我介绍|个人总结|summary|aboutme/.test(direct)));if(!rule)return null;
+    const directRule=rules.find(x=>x.re.test(direct));
+    let rule=directRule;
+    if(!rule){
+      // 全文回退：仅当直接标签为空时才启用。若同一上下文里出现多个不同字段的强特征词，
+      // 说明这是“同行多列/整组文本”污染，宁可留空也不猜，避免把相邻字段的值串进来。
+      const strong=[/紧急联系人/,/出生日期|出生年月/,/身份证/,/毕业院校|学校名称/,/手机号码/,/电子邮箱/,/政治面貌/,/婚姻状况/];
+      const distinct=strong.filter(re=>re.test(text)).length;
+      rule=distinct>=2?null:rules.find(x=>x.re.test(text)&&!(x.id==='summary'&&!/个人优势|自我评价|个人简介|自我介绍|个人总结|summary|aboutme/.test(direct)));
+    }
+    if(!rule)return null;
     let index=counters[rule.id]||0;
     if(/Birthday|birthday|Start$|End$|Date$/.test(rule.id)&&el.tagName==='SELECT'){
       const group=el.closest('tr,label,.form-item,.field,.ant-form-item,.el-form-item')||el.parentElement;
@@ -576,7 +608,34 @@
   const isCombo=el=>el.tagName!=='SELECT'&&(el.matches(comboSelector)||Boolean(el.closest(comboSelector)));
   const scan=()=>[...document.querySelectorAll(`input,textarea,select,${comboSelector}`)].filter(el=>!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&(!el.readOnly||isCombo(el))&&el.type!=="hidden"&&!['password','file','submit','button','reset','checkbox','radio'].includes(el.type)&&visible(el)&&!(el.closest(comboSelector)&&el.closest(comboSelector)!==el)&&!(el.matches('[role="combobox"]')&&el.parentElement?.closest('.el-select,.ant-select,.el-cascader')));
   let eligible=scan();
-  const comboValue=el=>{const selected=el.querySelector('.ant-select-selection-item,.el-select__selected-item:not(.is-placeholder),.el-input__inner,.ivu-select-selected-value,.next-select-values,.semi-select-selection-text,.arco-select-view-value,input');return String(el.value||selected?.value||textOf(selected)||'').trim();};
+  // Some sites render a bare <div role="combobox"> with the chosen label in its
+  // own textContent ("请选择国籍中国"), not in an input or a framework CSS class.
+  // Read that text and strip the placeholder prefix so empty()/confirm() stay correct.
+  // Baseline = the placeholder text captured on first read ("请选择国籍").
+  // After a choice the bare div reads "请选择国籍中国"; removing the baseline
+  // prefix yields the real value "中国". Works for any placeholder wording.
+  const comboBaselines=new WeakMap();
+  const comboTextValue=el=>{
+    if(!el.matches('[role="combobox"],[aria-haspopup="listbox"]'))return '';
+    let raw=textOf(el);if(!raw)return '';
+    const list=el.querySelector('[role="listbox"],[role="dialog"],ul,ol');
+    if(list)raw=raw.replace(textOf(list),'');
+    raw=raw.trim();
+    if(!comboBaselines.has(el))comboBaselines.set(el,raw.match(/^(?:请选择|请选|选择)(?:国籍|民族|政治面貌|婚姻状况|性别|学历|学位|户籍类型)?/)?.[0]||'');
+    const base=comboBaselines.get(el);
+    if(base&&raw.startsWith(base))return raw.slice(base.length).trim();
+    if(/^(?:请选择|请选|选择|select\b)/i.test(raw))return raw.replace(/^(?:请选择|请选|选择|select\b)/i,'').trim();
+    return raw;
+  };
+  const comboValue=el=>{
+    const selected=el.querySelector('.ant-select-selection-item,.el-select__selected-item:not(.is-placeholder),.el-input__inner,.ivu-select-selected-value,.next-select-values,.semi-select-selection-text,.arco-select-view-value,input');
+    const framework=String(el.value||selected?.value||textOf(selected)||'').trim();
+    if(framework)return framework;
+    // A bare ARIA combobox (no inner input / framework node) keeps its value in
+    // plain text. Only fall back to text when there is no input to trust.
+    if(!el.querySelector('input'))return comboTextValue(el);
+    return '';
+  };
   const empty=el=>el.tagName==="SELECT"?(el.value===''||/(请选择|请选|选择|select|--)/i.test(textOf(el.options[el.selectedIndex]))):isCombo(el)?!comboValue(el)||/^(请选择|选择|请选)/.test(comboValue(el)):String(el.value||"").trim()==="";
   const dateParts=value=>{const match=String(value).trim().match(/^(\d{4})[年./-](\d{1,2})(?:[月./-](\d{1,2}))?[日月]?$/);if(!match)return null;const year=Number(match[1]),month=Number(match[2]),day=match[3]?Number(match[3]):null;if(month<1||month>12||day!==null&&(day<1||day>new Date(year,month,0).getDate()))return null;return {year,month,day};};
   const datePartFor=el=>{
@@ -597,7 +656,36 @@
     return null;
   };
   const optionToken=value=>compact(value).replace(/^(?:\d{2,6})[、：:\s]+/,'').replace(/族$/,'').replace(/^全国普通高等院校(非?全日制)$/,'$1').replace(/^全日制教育$/,'全日制').replace(/^前?(\d+)[%％]$/,'$1');
-  const matchChoice=(items,value)=>{const target=optionToken(value);if(!target)return null;const valid=items.filter(item=>!item.disabled&&item.getAttribute?.('aria-disabled')!=='true'&&!/(请选择|请选|--)/.test(textOf(item)));const exact=valid.find(item=>optionToken(textOf(item))===target);if(exact)return exact;if(p.hukouType&&value===p.hukouType)return null;const synonyms={是:['有','需要','需求'],否:['无','不需要','无需'],男:['男性'],女:['女性']}[String(value)]||[];const synonym=valid.find(item=>synonyms.includes(textOf(item)));if(synonym)return synonym;if(/^\d+$/.test(target))return valid.find(item=>/^\d+$/.test(textOf(item))&&Number(textOf(item))===Number(target))||null;const shortened=value=>optionToken(value).replace(/(特别行政区|壮族自治区|回族自治区|维吾尔自治区|自治区|省|市)$/,'');const region=valid.filter(item=>{const label=shortened(textOf(item));return label.length>=2&&target.includes(label);}).sort((a,b)=>textOf(b).length-textOf(a).length);return region[0]||valid.find(item=>{const label=optionToken(textOf(item));return label.length>=2&&(label.includes(target)||target.includes(label));})||null;};
+
+  // 常见枚举的近义词组：档案值（如“共青团员”）与页面选项（如“团员”）常不同写法。
+  // 同义词按“组”匹配，组内任意两个值视为同一选项；optionToken 归一化后再比较。
+  const choiceSynonymGroups=[
+    ['是','有','需要','需求','具备','yes'],['否','无','没有','不需要','无需','notneed'],
+    ['男','男性'],['女','女性'],
+    ['未婚'],['已婚'],['离异','离婚'],
+    ['汉族','汉'],['共青团员','团员','共青团'],['中共党员','党员'],
+    ['民主党派','民主党派人士'],
+    ['全日制','全日制统招','统招全日制'],
+    ['应届','应届毕业生','应届生'],['往届','往届生'],
+    ['中国','中国大陆','中华人民共和国'],
+    ['其他','其它']
+  ];
+  const synonymTokens=value=>{
+    const raw=optionToken(value);if(!raw)return [];
+    const group=choiceSynonymGroups.find(g=>g.some(x=>optionToken(x)===raw));
+    return (group?group:[value]).map(optionToken).filter(Boolean);
+  };
+  const sameChoice=(actual,value)=>{
+    const a=optionToken(actual),v=optionToken(value);if(!a||!v)return false;
+    if(a===v)return true;
+    if(synonymTokens(value).includes(a))return true;
+    if(/^(非|无|不)/.test(a)!==/^(非|无|不)/.test(v))return false;
+    if(value===p.hukouType||synonymTokens(value).length>1)return false;
+    if(a.includes(v)||v.includes(a))return true;
+    return false;
+  };
+  const matchChoice=(items,value)=>{const target=optionToken(value);if(!target)return null;const valid=items.filter(item=>!item.disabled&&item.getAttribute?.('aria-disabled')!=='true'&&!/(请选择|请选|--)/.test(textOf(item)));const exact=valid.find(item=>optionToken(textOf(item))===target);if(exact)return exact;if(p.hukouType&&value===p.hukouType)return null;const tokens=synonymTokens(value);const synonym=valid.find(item=>tokens.includes(optionToken(textOf(item))));if(synonym)return synonym;if(tokens.length>1)return null;if(/^\d+$/.test(target))return valid.find(item=>/^\d+$/.test(textOf(item))&&Number(textOf(item))===Number(target))||null;const shortened=value=>optionToken(value).replace(/(特别行政区|壮族自治区|回族自治区|维吾尔自治区|自治区|省|市)$/,'');const region=valid.filter(item=>{const label=shortened(textOf(item));return label.length>=2&&target.includes(label);}).sort((a,b)=>textOf(b).length-textOf(a).length);return region[0]||valid.find(item=>{const label=optionToken(textOf(item));return label.length>=2&&(label.includes(target)||target.includes(label));})||null;};
+
   const selectOption=(el,value)=>{
     if(/^(全日制|非全日制)$/.test(optionToken(value)))return [...el.options].find(option=>!option.disabled&&optionToken(textOf(option))===optionToken(value))||null;
     if(/^(博士|硕士|学士)(学位)?$/.test(String(value)))return [...el.options].find(option=>!option.disabled&&textOf(option).replace(/学位$/,'')===String(value).replace(/学位$/,''))||null;
@@ -627,9 +715,10 @@
     highlight(el);return true;
   };
   const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-  let dropdownBlocked=false;
+  let dropdownStuck=0;
+
   const fillCombo=async(el,value)=>{
-    if(!value||dropdownBlocked)return false;
+    if(!value||dropdownStuck>=1)return false;
     const listSelector='[role="listbox"],[role="dialog"],.el-select-dropdown,.ant-select-dropdown,.el-cascader__dropdown,.ivu-select-dropdown,.next-overlay-wrapper,.semi-select-option-list,.arco-select-dropdown';
     const before=new Set([...document.querySelectorAll(listSelector)].filter(visible));
     const input=el.matches('input')?el:el.querySelector('input');const original=input?.value||'';let searched=false;
@@ -638,15 +727,20 @@
     const used=new Set(),ownedPopups=new Set();let ambiguous=false,lastChoice=null;
     for(let step=0;step<4;step++){
       let choice=null;
-      for(let attempt=0;attempt<8&&!choice;attempt++){
-        if(attempt)await pause(100);
+      for(let attempt=0;attempt<5&&!choice;attempt++){
+        if(attempt)await pause(60);
         const owners=[el,input,el.querySelector('[role="combobox"]')].filter(Boolean);
         const ids=owners.flatMap(node=>[node.getAttribute('aria-controls'),node.getAttribute('aria-owns')]).filter(Boolean).join(' ').split(/\s+/);
         const linked=ids.map(id=>document.getElementById(id)).filter(visible);
         const candidates=[...document.querySelectorAll(listSelector)].filter(node=>visible(node)&&(!before.has(node)||el.contains(node)));
+
         const roots=candidates.filter(node=>!candidates.some(parent=>parent!==node&&parent.contains(node)));
-        const popups=linked.length?linked:roots.length===1?roots:[];
-        if(!linked.length&&roots.length>1){ambiguous=true;roots.forEach(node=>ownedPopups.add(node));break;}
+        let popups=linked.length?linked:roots.length===1?roots:[];
+        if(!linked.length&&roots.length>1){
+          // Prefer a root whose options actually contain the target value.
+          const hits=roots.filter(node=>[...node.querySelectorAll('[role="option"],.el-select-dropdown__item,.ant-select-item-option,.ivu-select-item,.next-menu-item,.semi-select-option,.arco-select-option')].some(o=>sameChoice(textOf(o),value)));
+          if(hits.length===1)popups=hits;else{ambiguous=true;roots.forEach(node=>ownedPopups.add(node));break;}
+        }
         popups.forEach(node=>ownedPopups.add(node));
         const choices=popups.flatMap(node=>[...node.querySelectorAll('[role="option"],[role="radio"],label:has(input[type="radio"]),.el-select-dropdown__item,.ant-select-item-option,.el-cascader-node,.ivu-select-item,.next-menu-item,.semi-select-option,.arco-select-option')]).filter(node=>visible(node)&&!used.has(node)&&!node.classList.contains('is-disabled')&&!node.classList.contains('ivu-select-item-disabled'));
         choice=/^(全日制|非全日制)$/.test(optionToken(value))?choices.find(item=>item.getAttribute('aria-disabled')!=='true'&&optionToken(textOf(item))===optionToken(value)):/^(博士|硕士|学士)(学位)?$/.test(String(value))?choices.find(item=>item.getAttribute('aria-disabled')!=='true'&&textOf(item).replace(/学位$/,'')===String(value).replace(/学位$/,'')):matchChoice(choices,value);
@@ -661,19 +755,19 @@
     }
     // A click is not a commit. Confirm the selected label/value, not search text.
     let confirmed=false;
-    for(let attempt=0;picked&&attempt<6;attempt++){
+    for(let attempt=0;picked&&attempt<4;attempt++){
       const selected=el.querySelector('.ant-select-selection-item,.el-select__selected-item:not(.is-placeholder),.ivu-select-selected-value,.next-select-values,.semi-select-selection-text,.arco-select-view-value');
       const actual=selected?textOf(selected):searched?'':comboValue(el);
-      confirmed=optionToken(actual)===optionToken(value);
-      if(confirmed)break;await pause(100);
+      confirmed=sameChoice(actual,value);
+      if(confirmed)break;await pause(80);
     }
     if(!picked&&searched){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,original);input.dispatchEvent(new Event('input',{bubbles:true}));}
     if([...ownedPopups].some(visible)){
       trigger.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true}));input?.blur();
       document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));document.body.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));document.body.dispatchEvent(new MouseEvent('click',{bubbles:true}));
       await pause(100);
-      // An unclosed/ambiguous popup blocks subsequent dropdowns in this run.
-      dropdownBlocked=[...ownedPopups].some(visible);
+
+      dropdownStuck=[...ownedPopups].some(visible)?dropdownStuck+1:0;
     }
     // Closing/blur can roll back an optimistic label. An option's aria-selected
     // alone is not proof that the form accepted the value.
@@ -681,10 +775,10 @@
       input?.blur();
       trigger.dispatchEvent(new FocusEvent('focusout',{bubbles:true}));
       for(let sample=0;sample<2;sample++){
-        await pause(120);
+        await pause(80);
         const selected=el.querySelector('.ant-select-selection-item,.el-select__selected-item:not(.is-placeholder),.ivu-select-selected-value,.next-select-values,.semi-select-selection-text,.arco-select-view-value');
         const actual=selected?textOf(selected):searched?'':comboValue(el);
-        if(!el.isConnected||optionToken(actual)!==optionToken(value)){confirmed=false;break;}
+        if(!el.isConnected||!sameChoice(actual,value)){confirmed=false;break;}
       }
     }
     if(!confirmed&&searched&&input?.isConnected){
@@ -697,7 +791,7 @@
   let filled=0,skipped=0,matched=0;const filledElements=new WeakSet(),matchedElements=new WeakSet(),skippedElements=new WeakSet();
   const attemptedCombos=new WeakSet();
   const rejectedInputs=new WeakSet();
-  const deadline=Date.now()+15000;let timedOut=false;
+  const deadline=Date.now()+90000;let timedOut=false;
   const runPass=async()=>{
     labelCache=new WeakMap();controlCache=new WeakMap();eligible=scan();const counters={};let processed=0;
     for(const el of eligible){
@@ -741,5 +835,5 @@
   // Keep feedback visible after slow dropdowns finish, not just while filling.
   for(const el of eligible)if(filledElements.has(el))highlight(el);
   const missing=eligible.filter(el=>matchedElements.has(el)&&!filledElements.has(el)&&!skippedElements.has(el)).length;
-    return {filled,skipped,matched,total:eligible.length,manual,unfilled:missing,unrecognized:eligible.filter(el=>!matchedElements.has(el)).length,dropdownBlocked:Number(dropdownBlocked),timedOut:Number(timedOut)};
+    return {filled,skipped,matched,total:eligible.length,manual,unfilled:missing,unrecognized:eligible.filter(el=>!matchedElements.has(el)).length,dropdownBlocked:Number(dropdownStuck>=1),timedOut:Number(timedOut)};
 })()

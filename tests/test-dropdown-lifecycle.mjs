@@ -15,3 +15,18 @@ for(const mode of ['commit','no-commit','stuck','rollback','aria-only']){
  w.close();
 }
 console.log('Dropdown lifecycle: delayed commit verified, ignored click rejected, unclosed popup stops following dropdowns');
+
+const bare=new JSDOM('<div role="combobox" aria-controls="menu">请选择政治面貌</div><div role="listbox" id="menu" hidden><div role="option">团员</div></div><div role="combobox" aria-label="民族">满族</div><label>工作描述<textarea></textarea></label><label>实习描述<textarea></textarea></label>',{runScripts:'outside-only',pretendToBeVisual:true}).window;
+bare.CSS={escape:String};
+const [politics,ethnicity]=bare.document.querySelectorAll('[role=combobox]');
+const menu=bare.document.getElementById('menu');
+let opened=0;
+politics.onclick=()=>{menu.hidden=false;};
+ethnicity.onclick=()=>opened++;
+menu.firstChild.onclick=()=>{politics.textContent='请选择政治面貌团员';menu.hidden=true;};
+bare.__RESUME_PULSE_PROFILE__={politicalStatus:'共青团员',ethnicity:'汉族',workExperience:[{detail:'甲'},{detail:'乙'}]};
+await bare.eval(code);
+assert.equal(politics.textContent,'请选择政治面貌团员');
+assert.equal(opened,0);
+assert.deepEqual([...bare.document.querySelectorAll('textarea')].map(el=>el.value),['甲','乙']);
+bare.close();
