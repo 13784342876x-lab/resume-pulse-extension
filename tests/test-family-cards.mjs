@@ -25,3 +25,17 @@ d.querySelector('#n2').value='';await run();assert.equal(d.querySelector('#n2').
 profile.family=[];d.querySelector('#n1').value='';await run();assert.equal(d.querySelector('#n1').value,'');
 console.log('Family div cards: relationship priority, multiple members, changed relationship, missing member and no applicant fallback passed');
 w.close();
+
+const mixed=new JSDOM(`<form><section><h2>个人基本信息</h2>
+<label>姓名<input value="原姓名"></label>
+<label>国籍<select><option value="">请选择国籍</option><option>中国</option></select></label>
+<label>身份证号码<input placeholder="请填写身份证号码"></label>
+<label>出生日期<input type="date"></label></section>
+<section><h2>教育背景</h2><label>学校名称<input></label><label>专业<input></label></section>
+<section><h2>家庭成员</h2>${card(4,'父亲')}</section></form>`,{runScripts:'outside-only',pretendToBeVisual:true}).window;
+mixed.CSS={escape:String};
+mixed.__RESUME_PULSE_PROFILE__={...profile,idNumber:'TEST123',education:[{school:'示例大学',major:'数学'}],family:[{name:'示例家属',relation:'父亲'}]};
+mixed.__RESUME_PULSE_OPTIONS__={overwrite:false};
+await mixed.eval(code);
+assert.deepEqual([...mixed.document.querySelectorAll('section:nth-child(-n+2) input,section:first-child select')].map(e=>e.value),['原姓名','中国','TEST123','2000-01-16','示例大学','数学']);
+mixed.close();

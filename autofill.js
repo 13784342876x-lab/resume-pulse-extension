@@ -197,6 +197,14 @@
   const cachedControls=(node,kind,build)=>{let entry=controlCache.get(node);if(!entry){entry={};controlCache.set(node,entry);}return entry[kind]||(entry[kind]=build());};
   const familyFields=[[/与本人关系|成员关系|亲属关系|称谓|^关系$/,"relation"],[/姓名|name/i,"name"],[/年龄/,"age"],[/出生|生日/,"birthday"],[/政治面貌|政治身份/,"politicalStatus"],[/工作单位.*职务|单位及职务/,"unitAndPosition"],[/工作单位|单位名称/,"workUnit"],[/职务|职业/,"position"],[/电话|手机|联系方式/,"phone"],[/居住.*国家|居住国/,"residenceCountry"],[/备注/,"notes"]];
   const labelOnly=el=>{if(labelCache.has(el))return labelCache.get(el);const value=localLabel(el);labelCache.set(el,value);return value;};
+  // A single Hotjob form can contain the entire resume. Stop at shared
+  // ancestors instead of borrowing the identity of a neighbouring card.
+  const mixedSections=(node,el)=> {
+    const section=el.closest('section,fieldset,[role="group"]');
+    return section && node!==section && node.contains(section) &&
+      [...node.querySelectorAll('section,fieldset,[role="group"]')].some(other=>
+        !other.contains(el)&&!section.contains(other)&&other.querySelector('input,select,textarea'));
+  };
   const familyEditorHit=(text,el)=>{
     const label=labelOnly(el);
     // Modern forms use nested divs rather than a form/table. Find the smallest
@@ -206,6 +214,7 @@
     let group=null;
     for(let node=el.parentElement;node&&node!==document.body;node=node.parentElement){
       const items=controlsIn(node),names=items.filter(item=>fieldOf(item)==='name');
+      if(mixedSections(node,el)||items.some(item=>/身份证号码|婚姻状况|毕业院校|学校名称|项目名称|最高学历/.test(labelOnly(item))))return null;
       if(names.length===1&&items.some(item=>fieldOf(item)==='relation')){group=node;break;}
     }
     group ||= el.closest('[role="dialog"],dialog,fieldset,form,table')||el.parentElement;
@@ -318,7 +327,9 @@
     const controls=node=>cachedControls(node,'record',()=>[...node.querySelectorAll('input,select,textarea')].filter(item=>item.type!=='hidden'&&visible(item)));
     let group=null,kind=null;
     for(let node=el.parentElement;node&&node!==document.body;node=node.parentElement){
+      if(mixedSections(node,el))break;
       const items=controls(node),labels=items.map(local);
+      if(labels.some(t=>/身份证号码|婚姻状况/.test(t)))break;
       if(labels.filter(t=>/^名称(?:请输入)?$/.test(t)).length===1&&labels.some(t=>/发布时间/.test(t))&&/论文|专著/.test(precedingHeading(node)||precedingHeading(el))){group=node;kind='publications';break;}
       if(labels.filter(t=>/项目描述|项目介绍/.test(t)).length===1&&labels.some(t=>/项目中职责|项目职责/.test(t))){group=node;kind='projects';break;}
       if(labels.filter(t=>/专利名称/.test(t)).length===1&&labels.some(t=>/专利类别|专利类型|专利状态|专利号/.test(t))){group=node;kind='patents';break;}
