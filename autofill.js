@@ -112,7 +112,9 @@
     {id:"healthStatus",re:/(健康状况|健康状态|身体状况|healthstatus)/,get:()=>p.healthStatus},
     {id:"birthPlace",re:/(出生地|出生所在地|出生地点|birthplace)/,get:()=>p.birthPlace},
     {id:"householdType",re:/(户口性质|户籍性质|户口类别|householdtype)/,get:()=>p.householdType},
-    {id:"hukouLocation",re:/(户口所在地|户籍所在地|户口地址|户籍地址)/,get:()=>p.hukouLocation},
+    {id:"hukouType",re:/户籍类型|户口类型/,get:()=>p.hukouType},
+    {id:"hukouAddress",re:/户[籍口](?:详细)?地址/,get:()=>p.hukouAddress},
+    {id:"hukouLocation",re:/(户口所在地|户籍所在地)/,get:()=>p.hukouLocation},
     {id:"nativePlace",re:/(籍贯|祖籍|nativeplace)/,get:()=>p.nativePlace},
     {id:"studentOrigin",re:/(生源所在地|生源地|studentorigin)/,get:()=>p.studentOrigin},
     {id:"archiveLocation",re:/(档案所在地|档案保管地|人事档案|archivelocation)/,get:()=>p.archiveLocation},
@@ -417,6 +419,30 @@
     records[kind].groups.set(group,{index});
     return {id:`record:${kind}:${field}`,value};
   };
+  const places={籍贯:'nativePlace',出生地:'birthPlace',高考生源地:'studentOrigin',生源地:'studentOrigin',户口所在地:'hukouLocation',户籍所在地:'hukouLocation'};
+  const placePart=(raw,index)=>{
+    const value=String(raw||'').replace(/[\s/、,-]/g,'');
+    const direct=value.match(/^(北京|上海|天津|重庆)市?/);
+    if(direct)return direct[1]+'市';
+    const province=value.match(/^(内蒙古|广西|宁夏|新疆|西藏|河北|山西|辽宁|吉林|黑龙江|江苏|浙江|安徽|福建|江西|山东|河南|湖北|湖南|广东|海南|四川|贵州|云南|陕西|甘肃|青海|台湾)(?:省|壮族自治区|回族自治区|维吾尔自治区|自治区)?/);
+    if(!province)return '';
+    const city=value.slice(province[0].length);
+    return index?(city.match(/^.+?(?:市|自治州|地区|盟)/)?.[0]||city):province[0];
+  };
+  const locationHit=el=>{
+    if(el.tagName!=='SELECT'&&!isCombo(el))return null;
+    for(let row=el.parentElement;row&&row!==document.body;row=row.parentElement){
+      const controls=cachedControls(row,'places',()=>eligible.filter(item=>row.contains(item)));
+      if(controls.length>2)break;
+      if(controls.length!==2||!controls.every(item=>item.tagName==='SELECT'||isCombo(item)))continue;
+      const titles=compact(textOf(row)).match(/籍贯|出生地|高考生源地|生源地|户口所在地|户籍所在地/g);
+      const title=titles?.length===1&&compact(textOf(row)).startsWith(titles[0])?titles[0]:null;
+      if(!title||row.querySelectorAll('label').length>1)continue;
+      const id=places[title];
+      return {id,value:placePart(p[id],controls.indexOf(el))};
+    }
+    return null;
+  };
   const resolve=(text,counters,el)=>{
     const skillLabel=localLabel(el);
     if(/技能名称|技能掌握程度|使用时间总计/.test(skillLabel)){
@@ -454,7 +480,11 @@
     }
     const fieldLabel=localLabel(el),heading=compact(precedingHeading(el));
     const personalLabel=fieldLabel||compact(el.placeholder).replace(/^请(?:填写|输入|选择)/,'');
-    const personalField={籍贯:'nativePlace',户籍所在地:'hukouLocation',人事档案存放单位全称:'archiveOrganization',是否接受岗位调剂:'acceptTransfer'}[personalLabel];
+    if(!/家属|家庭|亲属/.test(heading)){
+      const location=locationHit(el);
+      if(location)return location;
+    }
+    const personalField={...places,户籍地址:'hukouAddress',户口地址:'hukouAddress',户籍类型:'hukouType',户口类型:'hukouType',人事档案存放单位全称:'archiveOrganization',是否接受岗位调剂:'acceptTransfer'}[personalLabel];
     if(personalField&&!/家属|家庭|亲属/.test(heading))return {id:personalField,value:p[personalField]||''};
     const absentKind=/配偶/.test(fieldLabel)?'spouse':/子女|子\/女/.test(fieldLabel)?'children':null;
     if(absentKind){
@@ -567,7 +597,7 @@
     return null;
   };
   const optionToken=value=>compact(value).replace(/^(?:\d{2,6})[、：:\s]+/,'').replace(/族$/,'').replace(/^全国普通高等院校(非?全日制)$/,'$1').replace(/^全日制教育$/,'全日制').replace(/^前?(\d+)[%％]$/,'$1');
-  const matchChoice=(items,value)=>{const target=optionToken(value);if(!target)return null;const valid=items.filter(item=>!item.disabled&&item.getAttribute?.('aria-disabled')!=='true'&&!/(请选择|请选|--)/.test(textOf(item)));const exact=valid.find(item=>optionToken(textOf(item))===target);if(exact)return exact;const synonyms={是:['有','需要','需求'],否:['无','不需要','无需'],男:['男性'],女:['女性']}[String(value)]||[];const synonym=valid.find(item=>synonyms.includes(textOf(item)));if(synonym)return synonym;if(/^\d+$/.test(target))return valid.find(item=>/^\d+$/.test(textOf(item))&&Number(textOf(item))===Number(target))||null;const shortened=value=>optionToken(value).replace(/(特别行政区|壮族自治区|回族自治区|维吾尔自治区|自治区|省|市)$/,'');const region=valid.filter(item=>{const label=shortened(textOf(item));return label.length>=2&&target.includes(label);}).sort((a,b)=>textOf(b).length-textOf(a).length);return region[0]||valid.find(item=>{const label=optionToken(textOf(item));return label.length>=2&&(label.includes(target)||target.includes(label));})||null;};
+  const matchChoice=(items,value)=>{const target=optionToken(value);if(!target)return null;const valid=items.filter(item=>!item.disabled&&item.getAttribute?.('aria-disabled')!=='true'&&!/(请选择|请选|--)/.test(textOf(item)));const exact=valid.find(item=>optionToken(textOf(item))===target);if(exact)return exact;if(p.hukouType&&value===p.hukouType)return null;const synonyms={是:['有','需要','需求'],否:['无','不需要','无需'],男:['男性'],女:['女性']}[String(value)]||[];const synonym=valid.find(item=>synonyms.includes(textOf(item)));if(synonym)return synonym;if(/^\d+$/.test(target))return valid.find(item=>/^\d+$/.test(textOf(item))&&Number(textOf(item))===Number(target))||null;const shortened=value=>optionToken(value).replace(/(特别行政区|壮族自治区|回族自治区|维吾尔自治区|自治区|省|市)$/,'');const region=valid.filter(item=>{const label=shortened(textOf(item));return label.length>=2&&target.includes(label);}).sort((a,b)=>textOf(b).length-textOf(a).length);return region[0]||valid.find(item=>{const label=optionToken(textOf(item));return label.length>=2&&(label.includes(target)||target.includes(label));})||null;};
   const selectOption=(el,value)=>{
     if(/^(全日制|非全日制)$/.test(optionToken(value)))return [...el.options].find(option=>!option.disabled&&optionToken(textOf(option))===optionToken(value))||null;
     if(/^(博士|硕士|学士)(学位)?$/.test(String(value)))return [...el.options].find(option=>!option.disabled&&textOf(option).replace(/学位$/,'')===String(value).replace(/学位$/,''))||null;
