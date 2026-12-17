@@ -25,7 +25,15 @@
     }
     return "";
   };
+  const sac=location.hostname==='sac2027campus.zhaopin.com';
+  const sacLabel=el=>{
+    const row=el.closest('.form-item');
+    if(!row)return '';
+    const label=row.querySelector('.custom_itemLabel .labelTxt,.labelTxt');
+    return label?.closest('.form-item')===row?compact(textOf(label)):'';
+  };
   const localLabel=el=>{
+    if(sac&&sacLabel(el))return sacLabel(el);
     const declared=el.getAttribute('cname');
     if(declared)return compact(declared);
     const definition=el.closest('dd')?.previousElementSibling;
@@ -457,6 +465,23 @@
     return null;
   };
   const resolve=(text,counters,el)=>{
+    if(sac){
+      const row=el.closest('.form-item'),label=sacLabel(el);
+      if(row){
+        if(el.closest('.uni-select--disabled,.uni-easyinput__content.is-disabled,.table-item,.search-lists')||row.querySelector('uni-radio-group')&&el.tagName!=='UNI-RADIO-GROUP')return null;
+        if(/验证码|短信|密码|搜索/.test(label+(el.placeholder||''))||el.closest('.search-field,.code_formItem'))return null;
+        const keys=new Map([['name','name'],['mobile','phone'],['email','email'],['sex','gender'],['emergency_contact','emergencyName'],['emergency_telephone','emergencyPhone']]);
+        const id=keys.get(row.id);
+        if(id)return {id,value:p[id]};
+        if(label){
+          text=label;
+          if(!/家庭|亲属|家属|证明人|父亲|母亲|配偶|学校|专业|项目|工作单位/.test(label)){
+            const rule=rules.find(item=>item.re.test(label));
+            if(rule&&['name','email','phone','gender','ethnicity','nationality','politicalStatus','birthday','maritalStatus','idNumber','emergencyName','emergencyPhone','emergencyRelation','height','weight'].includes(rule.id))return {id:rule.id,value:p[rule.id]};
+          }
+        }
+      }
+    }
     const skillLabel=localLabel(el);
     if(/技能名称|技能掌握程度|使用时间总计/.test(skillLabel)){
       let card=null;
@@ -604,7 +629,7 @@
   };
   const layoutCapable=document.documentElement.getClientRects().length>0;
   const visible=el=>{if(!el||el.closest('[hidden],[aria-hidden="true"]'))return false;for(let node=el;node;node=node.parentElement){const style=getComputedStyle(node);if(style.display==='none'||style.visibility==='hidden')return false;}return !layoutCapable||el.getClientRects().length>0;};
-  const comboSelector='[role="combobox"],[aria-haspopup="listbox"],.el-select,.ant-select,.el-cascader,.ivu-select,.next-select,.semi-select,.arco-select';
+  const comboSelector=(sac?'.form-item .uni-select,':'')+'[role="combobox"],[aria-haspopup="listbox"],.el-select,.ant-select,.el-cascader,.ivu-select,.next-select,.semi-select,.arco-select';
   const isCombo=el=>el.tagName!=='SELECT'&&(el.matches(comboSelector)||Boolean(el.closest(comboSelector)));
   const scan=()=>[...document.querySelectorAll(`input,textarea,select,${comboSelector}`)].filter(el=>!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&(!el.readOnly||isCombo(el))&&el.type!=="hidden"&&!['password','file','submit','button','reset','checkbox','radio'].includes(el.type)&&visible(el)&&!(el.closest(comboSelector)&&el.closest(comboSelector)!==el)&&!(el.matches('[role="combobox"]')&&el.parentElement?.closest('.el-select,.ant-select,.el-cascader')));
   let eligible=scan();
@@ -628,6 +653,7 @@
     return raw;
   };
   const comboValue=el=>{
+    if(sac&&el.matches('.uni-select'))return textOf(el.querySelector('.uni-select__input-text:not(.uni-select__input-placeholder)'));
     const selected=el.querySelector('.ant-select-selection-item,.el-select__selected-item:not(.is-placeholder),.el-input__inner,.ivu-select-selected-value,.next-select-values,.semi-select-selection-text,.arco-select-view-value,input');
     const framework=String(el.value||selected?.value||textOf(selected)||'').trim();
     if(framework)return framework;
@@ -719,10 +745,10 @@
 
   const fillCombo=async(el,value)=>{
     if(!value||dropdownStuck>=1)return false;
-    const listSelector='[role="listbox"],[role="dialog"],.el-select-dropdown,.ant-select-dropdown,.el-cascader__dropdown,.ivu-select-dropdown,.next-overlay-wrapper,.semi-select-option-list,.arco-select-dropdown';
+    const listSelector=(sac?'.uni-select__selector,':'')+'[role="listbox"],[role="dialog"],.el-select-dropdown,.ant-select-dropdown,.el-cascader__dropdown,.ivu-select-dropdown,.next-overlay-wrapper,.semi-select-option-list,.arco-select-dropdown';
     const before=new Set([...document.querySelectorAll(listSelector)].filter(visible));
     const input=el.matches('input')?el:el.querySelector('input');const original=input?.value||'';let searched=false;
-    const trigger=el.querySelector('.ivu-select-selection,.next-select-inner,.ant-select-selector,.arco-select-view')||input||el;
+    const trigger=(sac&&el.querySelector('.uni-select__input-box'))||el.querySelector('.ivu-select-selection,.next-select-inner,.ant-select-selector,.arco-select-view')||input||el;
     trigger.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));trigger.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));trigger.click();let picked=false;
     const used=new Set(),ownedPopups=new Set();let ambiguous=false,lastChoice=null;
     for(let step=0;step<4;step++){
@@ -742,7 +768,7 @@
           if(hits.length===1)popups=hits;else{ambiguous=true;roots.forEach(node=>ownedPopups.add(node));break;}
         }
         popups.forEach(node=>ownedPopups.add(node));
-        const choices=popups.flatMap(node=>[...node.querySelectorAll('[role="option"],[role="radio"],label:has(input[type="radio"]),.el-select-dropdown__item,.ant-select-item-option,.el-cascader-node,.ivu-select-item,.next-menu-item,.semi-select-option,.arco-select-option')]).filter(node=>visible(node)&&!used.has(node)&&!node.classList.contains('is-disabled')&&!node.classList.contains('ivu-select-item-disabled'));
+        const choices=popups.flatMap(node=>[...node.querySelectorAll((sac?'.uni-select__selector-item:not(:has(.uni-select__selector__disabled)),':'')+'[role="option"],[role="radio"],label:has(input[type="radio"]),.el-select-dropdown__item,.ant-select-item-option,.el-cascader-node,.ivu-select-item,.next-menu-item,.semi-select-option,.arco-select-option')]).filter(node=>visible(node)&&!used.has(node)&&!node.classList.contains('is-disabled')&&!node.classList.contains('ivu-select-item-disabled'));
         choice=/^(全日制|非全日制)$/.test(optionToken(value))?choices.find(item=>item.getAttribute('aria-disabled')!=='true'&&optionToken(textOf(item))===optionToken(value)):/^(博士|硕士|学士)(学位)?$/.test(String(value))?choices.find(item=>item.getAttribute('aria-disabled')!=='true'&&textOf(item).replace(/学位$/,'')===String(value).replace(/学位$/,'')):matchChoice(choices,value);
         if(!choice&&attempt===2&&!searched&&input&&!input.readOnly&&!el.matches('.el-cascader')){
           const query=String(value).match(/^.+?(?:省|自治区|特别行政区)/)?.[0]||String(value);
@@ -815,7 +841,18 @@
     if(!pendingNative&&!pendingDisabled)break;
     await pause(delay);await runPass();
   }
-  const radioGroups=new Map();document.querySelectorAll('input[type="radio"]:not(:disabled)').forEach(el=>{if(!visible(el))return;const key=el.name||`__${el.id}`;if(!radioGroups.has(key))radioGroups.set(key,[]);radioGroups.get(key).push(el);});
+  if(sac)for(const group of document.querySelectorAll('.form-item uni-radio-group')){
+    const choices=[...group.querySelectorAll('.my_radioBox')].filter(visible);
+    const checked=node=>node.querySelector('.uni-radio-input-checked,[aria-checked="true"],input:checked');
+    if(!choices.length||(!overwrite&&choices.some(checked)))continue;
+    const hit=resolve(sacLabel(group),{},group);
+    const choice=hit?.value&&choices.find(node=>sameChoice(textOf(node),hit.value));
+    if(!choice||choice.querySelector('.uni-radio-input-disabled,[disabled]'))continue;
+    choice.querySelector('uni-radio')?.click();
+    await pause(100);
+    if(checked(choice)){highlight(choice);filled++;matched++;}
+  }
+  const radioGroups=new Map();document.querySelectorAll('input[type="radio"]:not(:disabled)').forEach(el=>{if(!visible(el))return;if(sac&&el.closest('uni-radio-group'))return;const key=el.name||`__${el.id}`;if(!radioGroups.has(key))radioGroups.set(key,[]);radioGroups.get(key).push(el);});
   for(const group of document.querySelectorAll('[role="radiogroup"]')){
     if(!visible(group))continue;
     const choices=[...group.querySelectorAll('[role="radio"]')].filter(node=>visible(node)&&node.getAttribute('aria-disabled')!=='true'&&!node.querySelector('input[type="radio"]'));
